@@ -128,6 +128,146 @@ TEST(FlatControllerFsm, StandIsPositionControlledWithNoTorque)
 }
 
 // ---------------------------------------------------------------------------
+// Leg lock.
+// ---------------------------------------------------------------------------
+
+flat::RobotObservation withChord(
+  flat::RobotObservation obs, go2_rl_velocity::RemoteButton a, go2_rl_velocity::RemoteButton b)
+{
+  obs.remote.buttons = static_cast<std::uint16_t>(
+    (1u << static_cast<std::uint16_t>(a)) | (1u << static_cast<std::uint16_t>(b)));
+  return obs;
+}
+
+// The lock holds the pose measured when it was entered, at the stand gains, and keeps
+// holding that pose when the legs are pushed away from it.
+TEST(FlatControllerFsm, LockChordHoldsTheMeasuredPose)
+{
+  using go2_rl_velocity::RemoteButton;
+  Harness h{{}};
+  auto obs = defaultObs();
+  for (int i = 0; i < flat::kNumJoints; ++i) {
+    obs.joint_pos[i] += 0.1F * static_cast<float>(i % 3);   // not the default pose
+  }
+  const auto held = obs.joint_pos;
+
+  h.fsm.step(obs, 0.0);
+  h.fsm.step(withChord(obs, RemoteButton::L2, RemoteButton::A), 0.005);
+  ASSERT_EQ(h.fsm.state(), ControllerState::Lock);
+
+  auto pushed = obs;
+  pushed.joint_pos[4] += 0.3F;
+  h.fsm.step(pushed, 0.010);
+
+  for (int i = 0; i < flat::kNumJoints; ++i) {
+    EXPECT_FLOAT_EQ(h.fsm.command().joint_target[i], held[i]) << "joint " << i;
+    EXPECT_FLOAT_EQ(h.fsm.command().kp[i], static_cast<float>(flat::kStandKp[i]));
+    EXPECT_FLOAT_EQ(h.fsm.command().kd[i], static_cast<float>(flat::kStandKd[i]));
+    EXPECT_FLOAT_EQ(h.fsm.command().tau[i], 0.0F);
+  }
+}
+
+// Out of RL the lock must drop the policy's torque and hold where the legs ARE.
+TEST(FlatControllerFsm, LockOutOfRlDropsTorqueAndHoldsMeasuredPose)
+{
+  using go2_rl_velocity::RemoteButton;
+  Harness h{{}};
+  auto obs = defaultObs();
+  const double engaged = h.driveToEngagedRl(obs);
+  double t = engaged;
+  for (int i = 0; i < 400; ++i) {     // well past the torque ramp
+    t += flat::kControlDt;
+    h.fsm.step(obs, t);
+  }
+  ASSERT_EQ(h.fsm.state(), ControllerState::Rl);
+  ASSERT_GT(maxAbs(h.fsm.command().tau), 0.0F);
+
+  obs.joint_pos[7] += 0.2F;
+  t += flat::kControlDt;
+  h.fsm.step(withChord(obs, RemoteButton::L2, RemoteButton::A), t);
+
+  ASSERT_EQ(h.fsm.state(), ControllerState::Lock);
+  EXPECT_FLOAT_EQ(maxAbs(h.fsm.command().tau), 0.0F);
+  for (int i = 0; i < flat::kNumJoints; ++i) {
+    EXPECT_FLOAT_EQ(h.fsm.command().joint_target[i], obs.joint_pos[i]) << "joint " << i;
+    EXPECT_FLOAT_EQ(h.fsm.command().kp[i], static_cast<float>(flat::kStandKp[i]));
+  }
+}
+
+// A service request lands between steps. Until the next step captures the pose, the
+// published command must not already be stiff around the previous state's target.
+TEST(FlatControllerFsm, LockByServiceDoesNotStiffenBeforeThePoseIsCaptured)
+{
+  Harness h{{}};
+  const auto obs = defaultObs();
+  h.fsm.step(obs, 0.0);
+
+  std::string reason;
+  ASSERT_TRUE(h.fsm.requestState(ControllerState::Lock, 0.001, reason)) << reason;
+  EXPECT_FLOAT_EQ(maxAbs(h.fsm.command().kp), 0.0F);
+
+  h.fsm.step(obs, 0.005);
+  EXPECT_FLOAT_EQ(h.fsm.command().kp[1], static_cast<float>(flat::kStandKp[1]));
+}
+
+TEST(FlatControllerFsm, LockExitsToStandOrEStopAndNeverStraightToRl)
+{
+  using go2_rl_velocity::RemoteButton;
+  const auto obs = defaultObs();
+  std::string reason;
+
+  {
+    Harness h{{}};
+    ASSERT_TRUE(h.fsm.requestState(ControllerState::Lock, 0.0, reason));
+    h.fsm.step(obs, 0.0);
+    EXPECT_FALSE(h.fsm.requestState(ControllerState::Rl, 0.0, reason));
+    h.fsm.step(withChord(obs, RemoteButton::R2, RemoteButton::A), 0.005);
+    EXPECT_EQ(h.fsm.state(), ControllerState::Lock);
+    h.fsm.step(obs, 0.010);
+    h.fsm.step(withChord(obs, RemoteButton::L2, RemoteButton::Up), 0.015);
+    EXPECT_EQ(h.fsm.state(), ControllerState::FixStand);
+  }
+  {
+    Harness h{{}};
+    ASSERT_TRUE(h.fsm.requestState(ControllerState::Lock, 0.0, reason));
+    h.fsm.step(obs, 0.0);
+    h.fsm.step(withChord(obs, RemoteButton::L2, RemoteButton::B), 0.005);
+    EXPECT_EQ(h.fsm.state(), ControllerState::Damping);
+    EXPECT_FLOAT_EQ(maxAbs(h.fsm.command().kp), 0.0F);
+  }
+}
+
+// An e-stop must not be undone by the next chord or service call.
+TEST(FlatControllerFsm, LockIsRefusedWhileDamping)
+{
+  using go2_rl_velocity::RemoteButton;
+  Harness h{{}};
+  const auto obs = defaultObs();
+  h.fsm.step(obs, 0.0);
+  h.fsm.fault("test", 0.0);
+  ASSERT_EQ(h.fsm.state(), ControllerState::Damping);
+
+  h.fsm.step(withChord(obs, RemoteButton::L2, RemoteButton::A), 0.005);
+  EXPECT_EQ(h.fsm.state(), ControllerState::Damping);
+  std::string reason;
+  EXPECT_FALSE(h.fsm.requestState(ControllerState::Lock, 0.010, reason));
+  EXPECT_EQ(h.fsm.state(), ControllerState::Damping);
+}
+
+// Locked lying on its side, or being carried, is a legitimate use.
+TEST(FlatControllerFsm, LockIsExemptFromTheTiltWatchdog)
+{
+  Harness h{{}};
+  auto obs = defaultObs();
+  std::string reason;
+  ASSERT_TRUE(h.fsm.requestState(ControllerState::Lock, 0.0, reason));
+  h.fsm.step(obs, 0.0);
+  obs.imu_quaternion = {0.7071068F, 0.7071068F, 0.0F, 0.0F};   // rolled 90 degrees
+  h.fsm.step(obs, 0.005);
+  EXPECT_EQ(h.fsm.state(), ControllerState::Lock);
+}
+
+// ---------------------------------------------------------------------------
 // The handover.
 // ---------------------------------------------------------------------------
 

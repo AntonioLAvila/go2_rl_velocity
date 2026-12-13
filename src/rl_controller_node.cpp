@@ -132,11 +132,12 @@ RlControllerNode::RlControllerNode()
   passive_srv_ = make_state_service("~/passive", ControllerState::Passive);
   stand_srv_ = make_state_service("~/stand", ControllerState::FixStand);
   start_policy_srv_ = make_state_service("~/start_policy", ControllerState::Rl);
+  lock_srv_ = make_state_service("~/lock", ControllerState::Lock);
 
   RCLCPP_INFO(
     get_logger(),
     "ready. LowCmd at %.0f Hz, policy at %.0f Hz. "
-    "Press L2+UP to stand, then R2+A to hand over to the policy. L2+B stops.",
+    "Press L2+UP to stand, then R2+A to hand over to the policy. L2+A locks the legs, L2+B stops.",
     lowcmd_rate_hz_, 1.0 / policy::kControlDt);
 }
 

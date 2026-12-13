@@ -41,6 +41,7 @@ const char * toString(ControllerState state)
     case ControllerState::FixStand: return "FIXSTAND";
     case ControllerState::Rl: return "RL";
     case ControllerState::Damping: return "DAMPING";
+    case ControllerState::Lock: return "LOCK";
   }
   return "UNKNOWN";
 }
@@ -98,6 +99,13 @@ void ControllerFsm::enter(ControllerState next, double now_s)
       clearTorque();
       stand_start_captured_ = false;
       break;
+    case ControllerState::Lock:
+      // Gains are left alone until the first step captures the pose. Stiffening here
+      // would hold the previous state's target -- in RL, wherever the policy was
+      // pushing -- at stand gains until that step ran.
+      clearTorque();
+      lock_captured_ = false;
+      break;
     case ControllerState::Rl:
       // The policy does not engage until the stand's position authority has been blended
       // away. Dropping kp from 80 to 0 in one step would let the robot fall the height of
@@ -127,6 +135,11 @@ bool ControllerFsm::requestState(ControllerState target, double now_s, std::stri
     reason = "RL can only be entered from FIXSTAND; stand the robot first";
     return false;
   }
+  // An e-stop is left to settle, exactly as the L2+A chord is ignored in Damping.
+  if (target == ControllerState::Lock && state_ == ControllerState::Damping) {
+    reason = "LOCK is refused while DAMPING; wait for PASSIVE";
+    return false;
+  }
   enter(target, now_s);
   return true;
 }
@@ -148,7 +161,9 @@ bool ControllerFsm::checkCommonWatchdogs(const RobotObservation & obs, double no
   }
 
   // Orientation. Only meaningful once the robot is meant to be upright -- in Passive it
-  // is normally lying down and in Damping it is on its way there.
+  // is normally lying down and in Damping it is on its way there. Lock is exempt too:
+  // it holds whatever pose it was given, in any orientation, so the robot can be locked
+  // lying down or while being carried.
   if (state_ == ControllerState::FixStand || state_ == ControllerState::Rl) {
     const auto gravity = projectedGravity(obs.imu_quaternion);
     if (gravity[2] > static_cast<float>(config_.tilt_limit)) {
@@ -177,11 +192,20 @@ void ControllerFsm::step(const RobotObservation & obs, double now_s)
     return;
   }
 
+  // Leg lock, from any state that is not already limp on purpose. Damping is left to
+  // settle: an e-stop must not be undone by the next chord.
+  if (state_ != ControllerState::Lock && state_ != ControllerState::Damping &&
+    remote_.chordPressed(RemoteButton::L2, RemoteButton::A))
+  {
+    enter(ControllerState::Lock, now_s);
+  }
+
   switch (state_) {
     case ControllerState::Passive: stepPassive(obs, now_s); break;
     case ControllerState::FixStand: stepFixStand(obs, now_s); break;
     case ControllerState::Rl: stepRl(obs, now_s); break;
     case ControllerState::Damping: stepDamping(obs, now_s); break;
+    case ControllerState::Lock: stepLock(obs, now_s); break;
   }
 }
 
@@ -228,6 +252,24 @@ void ControllerFsm::stepFixStand(const RobotObservation & obs, double now_s)
   const bool stand_complete = elapsed >= 2.0 * config_.stand_segment_s;
   if (stand_complete && remote_.chordPressed(RemoteButton::R2, RemoteButton::A)) {
     enter(ControllerState::Rl, now_s);
+  }
+}
+
+void ControllerFsm::stepLock(const RobotObservation & obs, double now_s)
+{
+  if (!lock_captured_) {
+    // The measured pose, not the previous state's target: under the policy the two can
+    // be far apart, and holding the target at stand gains would yank the legs to it.
+    lock_pos_ = obs.joint_pos;
+    lock_captured_ = true;
+  }
+  setGains(kStandKp, kStandKd);
+  clearTorque();
+  command_.joint_target = lock_pos_;
+
+  // The stand starts from the measured pose, so it picks up from the lock smoothly.
+  if (remote_.chordPressed(RemoteButton::L2, RemoteButton::Up)) {
+    enter(ControllerState::FixStand, now_s);
   }
 }
 

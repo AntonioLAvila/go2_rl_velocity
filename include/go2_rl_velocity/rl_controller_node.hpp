@@ -93,6 +93,7 @@ private:
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr stand_srv_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr start_policy_srv_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr passive_srv_;
+  rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr lock_srv_;
 };
 
 }  // namespace go2_rl_velocity

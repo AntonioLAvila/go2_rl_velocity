@@ -77,9 +77,15 @@ Put the robot in low-level mode first (release sport mode), lying on a flat surf
 | `R2` + `A` | Hand control to the policy |
 | Left stick | Forward / lateral velocity |
 | Right stick (horizontal) | Yaw rate |
+| `L2` + `A` | Lock the legs stiff at their current pose |
 | `L2` + `B` | E-stop — soft collapse |
 
-Equivalent services: `~/stand`, `~/start_policy`, `~/passive`, `~/estop`.
+Equivalent services: `~/stand`, `~/start_policy`, `~/lock`, `~/passive`, `~/estop`.
+
+The lock works from any state except the post-fault collapse, and holds the *measured*
+pose at the stand gains. Leave it with `L2+↑` (stand up from the held pose) or `L2+B`
+(go limp); the policy can only be re-entered through a stand. Locking a walking robot
+freezes it mid-stride, so it may tip — the tilt watchdog is off while locked.
 
 To drive from ROS instead of the remote:
 

@@ -28,6 +28,8 @@ enum class ControllerState
   Rl,
   /// Soft collapse after an e-stop or a watchdog trip.
   Damping,
+  /// Legs held stiff at whatever pose they were in when the state was entered.
+  Lock,
 };
 
 const char * toString(ControllerState state);
@@ -65,7 +67,7 @@ struct MotorCommand
 
 /// The operator-facing state machine for the flat-ground torque policy.
 ///
-/// Mirrors the rugged controller's ControllerFsm -- same four states, same remote chords,
+/// Mirrors the rugged controller's ControllerFsm -- same five states, same remote chords,
 /// same scripted stand -- differing only where the control mode forces it to:
 ///
 ///   * RL commands torque with kp = 0, so there is no position target to clamp. Joint
@@ -147,6 +149,7 @@ private:
   void stepFixStand(const RobotObservation & obs, double now_s);
   void stepRl(const RobotObservation & obs, double now_s);
   void stepDamping(const RobotObservation & obs, double now_s);
+  void stepLock(const RobotObservation & obs, double now_s);
 
   /// Watchdogs that apply in every state. Returns true if a fault was raised.
   bool checkCommonWatchdogs(const RobotObservation & obs, double now_s);
@@ -178,6 +181,11 @@ private:
   // requested by service gets the same treatment as one from the remote.
   std::array<float, kNumJoints> stand_start_pos_{};
   bool stand_start_captured_{false};
+
+  // Lock. The held pose is the measured one at the first step of the state, for the
+  // same reason as the stand's starting pose.
+  std::array<float, kNumJoints> lock_pos_{};
+  bool lock_captured_{false};
 
   // Rl.
   std::array<float, kActionDim> last_action_{};

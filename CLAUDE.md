@@ -296,12 +296,20 @@ fixed, which the Go2 answers by discarding *every* command.
 | `FIXSTAND` | measured → crouch `[0,1.36,-2.65]` → **`[0,0.9,-1.8]`**, two smoothstep segments | kp `[60,80,80]`, kd `[5,4,4]` |
 | `RL` | 0.5 s gain blend holding default pose, then the policy | kp `[20,20,40]`, kd `[1,1,2]` |
 | `DAMPING` | Soft collapse, then back to `PASSIVE` | kp 0, kd 3 |
+| `LOCK` | Holds the pose measured on its first step | kp `[60,80,80]`, kd `[5,4,4]` |
 
-Transitions: `L2+↑` stand · `R2+A` hand over to the policy · `L2+B` e-stop · any fault →
-`DAMPING`. Services: `~/passive`, `~/stand`, `~/start_policy`, `~/estop`. `RL` can only be
+Transitions: `L2+↑` stand · `R2+A` hand over to the policy · `L2+A` lock · `L2+B` e-stop ·
+any fault → `DAMPING`. Services: `~/passive`, `~/stand`, `~/start_policy`, `~/lock`,
+`~/estop`. `RL` can only be
 entered from a completed `FIXSTAND` — the policy's observations are relative to its
 default pose, so it must start there. That is why `FIXSTAND` targets `0.9/-1.8` and not
 Unitree's stock `0.8/-1.5`.
+
+`LOCK` is reachable from `PASSIVE`, `FIXSTAND` and `RL`, never from `DAMPING` (an e-stop
+must not be undone by the next chord). It holds the *measured* pose, not the previous
+target — under the policy the two can be far apart — and `enter()` leaves the gains alone
+until the first step has captured it. Exits: `L2+↑` → `FIXSTAND`, `L2+B` → `DAMPING`. It
+is exempt from the tilt watchdog so the robot can be locked lying down or carried.
 
 Watchdogs, all faulting to `DAMPING`: LowState staleness (>100 ms), tilt
 (`projected_gravity.z > -0.6`), non-finite policy output, sustained joint-limit clamping,
@@ -310,7 +318,7 @@ faulting — losing operator input should stop the robot, not drop it.
 
 ### Flat FSM
 
-Same four states, same chords, same services, same scripted position-controlled stand. It
+Same five states, same chords, same services, same scripted position-controlled stand. It
 differs only where the control mode forces it to:
 
 | State | Behaviour | Gains |
@@ -319,6 +327,7 @@ differs only where the control mode forces it to:
 | `FIXSTAND` | Identical to rugged, `tau = 0` | kp `[60,80,80]`, kd `[5,4,4]` |
 | `RL` | 0.5 s blend `kp → 0`, `kd → 2.0` holding the default pose, then `torque_ramp_s` of smoothstepped torque | **kp 0, kd 2, `tau` from the policy** |
 | `DAMPING` | Soft collapse, `tau = 0`, then `PASSIVE` | kp 0, kd 3 |
+| `LOCK` | Identical to rugged, `tau = 0` | kp `[60,80,80]`, kd `[5,4,4]` |
 
 The handover works because the motor board *sums* the PD and feed-forward terms, so the
 two authorities overlap continuously instead of switching. Every non-RL state clears `tau`
