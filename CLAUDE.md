@@ -20,11 +20,11 @@ command, which is what makes them deployable without an elevation map. That repo
 | control | PD position, motor boards close the loop | **direct torque** |
 | rate | 50 Hz (`0.005 x 4`) | **200 Hz (`0.0025 x 2`)** |
 | observation | 225 = 45 x 5, term-major history | **45, single frame** |
-| commands | `vx -1.0..+3.0`, `vy +/-0.5`, `wz +/-1.0` | **`+/-1.5`, `+/-0.8`, `+/-1.2`** |
+| commands | `vx -1.0..+3.0`, `vy +/-0.5`, `wz +/-2.0` | **`+/-1.5`, `+/-0.8`, `+/-1.2`** |
 | tilt limit | `gravity.z > -0.6` (53 deg) | **`> -0.7071` (45 deg)** |
 | ONNX metadata | validated at startup (all but the command envelope) | **absent — shape check only** |
 | checkpoint | `config/policy/latest.onnx` | `config/policy/flat-v0.onnx` |
-| from | `logs/rsl_rl/go2_rugged/2026-11-13_14-08-41_rugged_3ms/` | `logs/rsl_rl/go2_velocity/feet-time-25/` |
+| from | `logs/rsl_rl/go2_rugged/2026-12-01_17-59-04_rugged/` | `logs/rsl_rl/go2_velocity/feet-time-25/` |
 | namespace | `go2_rl_velocity::policy` | `go2_rl_velocity::flat` |
 | library | `go2_rl_policy` | `go2_rl_flat_policy` |
 | node / executable | `go2_rl_velocity` / `go2_rl_velocity_node` | `go2_rl_flat` / `go2_rl_flat_node` |
@@ -106,7 +106,7 @@ with `kp = {20,20,40}x4`, `kd = {1,1,2}x4`. The motor boards close the PD loop; 
 package never computes torque. Use `0.29375 / 0.28125` from source — the ONNX metadata
 rounds action scale to 3 decimals.
 
-**Command envelope:** `vx −1.0…+3.0 m/s`, `vy ±0.5`, `wz ±1.0 rad/s` — `kCommandLower` /
+**Command envelope:** `vx −1.0…+3.0 m/s`, `vy ±0.5`, `wz ±2.0 rad/s` — `kCommandLower` /
 `kCommandUpper`. **Asymmetric in vx**: 3.0 forward is the last stage of the training ladder
 (1.5 → 2.5 → 3.0, open from iteration 2000 of 6000), reverse was only ever 1.0. So the
 stick has a different gain each side of centre (`stickToCommand`) and `/cmd_vel` is clamped
@@ -115,8 +115,8 @@ speed.
 
 **The envelope is the one contract value nothing validates at startup.** mjlab's exporter
 does not write command ranges into the ONNX metadata, so a checkpoint with a different
-envelope loads cleanly — the previous rugged checkpoint (`±2.0 / ±1.0 / ±1.5`) and this
-one are indistinguishable to `PolicyRunner`. Two things stand in: the reference trace carries both
+envelope loads cleanly — the previous rugged checkpoint (yaw `±1.0`) and this one (yaw
+`±2.0`) are indistinguishable to `PolicyRunner`. Two things stand in: the reference trace carries both
 corners of the envelope, read from the run's frozen `params/env.yaml`, and
 `PolicyContract.CommandEnvelopeMatchesTrace` requires the constants to equal them; and the
 node warns when the ONNX's `run_path` is not `kTrainedRunPath`. Take the range from
