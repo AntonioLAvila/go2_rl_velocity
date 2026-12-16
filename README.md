@@ -16,7 +16,7 @@ they both publish `/lowcmd`.
 | control | PD position, motor boards close the loop | **direct torque** |
 | rate | 50 Hz | **200 Hz** |
 | observation | 225 = 45 × 5 frames of history | **45, single frame** |
-| command envelope | `vx −1.0…+3.0`, `vy ±0.5`, `wz ±2.0` | **`±1.5`, `±0.8`, `±1.2`** |
+| command envelope | `vx −1.0…+3.0`, `vy ±0.5`, `wz ±1.0` | **`±1.5`, `±0.8`, `±1.2`** |
 | launch file | `go2_rl_velocity.launch.py` | `go2_rl_flat.launch.py` |
 
 The rugged controller is the safer of the two — see [Flat-ground controller](#flat-ground-controller)

@@ -160,7 +160,7 @@ inline constexpr std::array<double, kNumJoints> kJointPosUpper{{
 /// ONNX metadata's `run_path`, which is how the node tells whether the checkpoint it was
 /// handed is the one this header describes -- see the command envelope below for why that
 /// matters.
-inline constexpr std::string_view kTrainedRunPath{"2026-12-01_17-59-04_rugged"};
+inline constexpr std::string_view kTrainedRunPath{"2026-11-13_14-08-41_rugged_3ms"};
 
 /// Velocity command envelope (vx m/s, vy m/s, wz rad/s), as [lower, upper] per axis.
 /// go2/rugged/constants.py:143-178 -- REVERSE_SPEED, TOP_SPEED, LIN_VEL_Y, ANG_VEL_Z.
@@ -168,8 +168,7 @@ inline constexpr std::string_view kTrainedRunPath{"2026-12-01_17-59-04_rugged"};
 /// ASYMMETRIC in vx: the policy runs forward at up to 3.0 m/s but was only ever asked to
 /// back up at 1.0. The forward limit is the last stage of the training ladder
 /// (1.5 -> 2.5 -> 3.0, reached at iteration 2000 of 6000), so the checkpoint spent two
-/// thirds of training with the whole range open. Yaw is +-2.0 rad/s, twice the +-1.0 of
-/// the checkpoint before this one, and was open at that width from the first iteration.
+/// thirds of training with the whole range open.
 ///
 /// THE ONE PART OF THE CONTRACT NOTHING CHECKS AT STARTUP. mjlab's exporter writes joint
 /// order, gains, default pose, action scale and term names into the ONNX metadata, and
@@ -178,8 +177,8 @@ inline constexpr std::string_view kTrainedRunPath{"2026-12-01_17-59-04_rugged"};
 /// reference trace pins both corners of the envelope (test_policy_parity,
 /// CommandEnvelopeMatchesTrace), and the node warns when `run_path` is not
 /// kTrainedRunPath.
-inline constexpr std::array<double, 3> kCommandLower{{-1.0, -0.5, -2.0}};
-inline constexpr std::array<double, 3> kCommandUpper{{3.0, 0.5, 2.0}};
+inline constexpr std::array<double, 3> kCommandLower{{-1.0, -0.5, -1.0}};
+inline constexpr std::array<double, 3> kCommandUpper{{3.0, 0.5, 1.0}};
 
 }  // namespace go2_rl_velocity::policy
 
